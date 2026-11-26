@@ -1,0 +1,4 @@
+import {FaceLandmarker,FilesetResolver} from '@mediapipe/tasks-vision';
+import {matrixYaw} from './gaze.js';
+export async function createTracker(){const base=import.meta.env.BASE_URL;const vision=await FilesetResolver.forVisionTasks(base+'wasm');return FaceLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:base+'models/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:false,outputFacialTransformationMatrixes:true});}
+export function detectYaw(detector,video,canvas,time){const w=video.videoWidth,h=video.videoHeight;if(!w||!h)return null;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}const ctx=canvas.getContext('2d');ctx.setTransform(-1,0,0,1,w,0);ctx.drawImage(video,0,0,w,h);const result=detector.detectForVideo(canvas,time);return matrixYaw(result.facialTransformationMatrixes?.[0]);}
