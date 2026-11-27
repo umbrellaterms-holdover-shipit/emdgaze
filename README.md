@@ -36,3 +36,37 @@ The original OpenCV solvePnP yaw estimator is replaced by the MediaPipe face tra
 
 ## Audio
 Copy your existing MP3 files to `public/audio/wubwubwub.mp3` and `public/audio/chime.mp3`. The background loops from camera activation until Stop, Escape, camera disconnection, or an application error. The chime triggers once per new alignment, exactly when a ring is created. Set `audio.background_volume` and `audio.chime_volume` in config.yaml (0 to 1). Missing files do not prevent tracking; errors are logged in the browser console. Files are copied to dist/audio automatically. The MP3 files are not supplied.
+
+## Live controller and mobile
+
+The camera page is at `/emdgaze/` and the controller at `/emdgaze/#/controller` (append `#/controller` to your deployed app URL). Hash routing works on static hosts without rewrite rules. No backend, accounts, signaling server, or TURN relay is used. Public Google and Cloudflare STUN (stun:stun.l.google.com:19302 and stun:stun.cloudflare.com:3478) discovers network addresses to help devices on different networks connect directly. The STUN provider sees connection metadata such as public IP addresses.
+
+1. Open the HTTPS site on two devices, on the same or different networks. Start the camera on the camera device.
+2. On the camera page, choose **Pair controller**, then **Create invitation**. Copy the invitation text and transfer it to the other user using a method of your choice.
+3. On the controller page, paste the invitation and choose **Create reply**. Transfer that reply back to the camera user.
+4. Paste the reply into the camera page and choose **Connect controller**. Both pages should show **Connected**.
+5. Controller sliders update speed, size, head range, smoothing, tolerance, and audio volumes without stopping tracking. Recenter and Stop are also available. Settings persist on the camera device. Camera startup remains a local gesture.
+
+Pairing is manual in both directions because there is no signaling backend. Treat pairing text as private session access. Only settings and status travel between peers; camera frames stay on the camera device. Disconnect closes access; refreshing requires pairing again. Direct WebRTC connectivity depends on browser and network behavior. Public STUN enables connections across many consumer networks, but some NAT combinations, mobile carriers, and firewalls require a TURN relay. This version does not use a relay and cannot guarantee every network combination. Keep both pages visible; switching apps or locking an iPhone may suspend camera, audio, or the connection.
+
+The layout includes touch-sized buttons, 16px form text, safe-area spacing, portrait/landscape controls, and an in-page fullscreen view on iPhone/iPad, with background scrolling locked and an Exit fullscreen button. Other browsers use native fullscreen with an in-page fallback. In-page fullscreen fills the available browser viewport; Safari may retain its browser chrome. Use HTTPS on phones: a computer's HTTP LAN address does not satisfy camera security requirements. Actual iPhone Safari camera/audio and two-device pairing still need hardware verification.
+
+### Pairing diagnostics
+
+Invitation/reply generation waits up to 25 seconds for ICE gathering. If gathering is slow, already collected candidates are retained. The page reports whether a public address was found; local-only addresses may work on the same device or LAN but do not establish cross-network reachability. No candidates produces an explicit error with STUN server error codes when available. A failed STUN request alone does not prove TURN is required. After exchanging both descriptions, an ICE connection failure means no direct path was established; a TURN relay may then be necessary.
+## Controller messages, preview, and Firefox permissions
+
+The controller includes a Messages editor (one message per line) and seconds-per-message input. Apply messages live replaces the camera device's list without restarting tracking; a confirmation appears when the camera reports the accepted settings. Unapplied drafts are preserved during incoming status updates. Limits: 100 messages, 500 characters each, 0.1–3600 seconds per message.
+
+The live preview renders the target dot, head-controlled dot, current displayed message, colors, and rings from scene data sent about 12 times per second. It does not stream camera video or audio. It identifies stopped, disconnected, stale, and no-face states. It is a visual monitor of head tracking, not actual eye-gaze measurement.
+
+If Firefox cannot gather addresses without capture permission, expand Firefox permission workaround on either page. On the controller, paste the invitation first, then choose Allow microphone and create reply. It requests audio-only permission, keeps the microphone active during address gathering, and stops all tracks in a finally block on success or error. Nothing is recorded, attached to the peer connection, or transmitted from the microphone. Access may need to be allowed again for another pairing attempt. Denying permission leaves the regular pairing path available in other browsers. The actual Firefox workaround should be verified in the affected browser/profile.
+
+Both pages state that the app processes camera and microphone data locally and never records it. Settings and scene data are shared with the paired controller only.
+## Interface layout
+
+The Camera and Controller tabs switch between local camera operation and remote session control. Camera startup, recentering, and fullscreen are grouped above the canvas. Pair a controller opens the guided invitation/reply exchange; Advanced settings contains the local YAML editor.
+
+Pairing follows two ordered steps: the camera sends an invitation, then pastes the controller reply; the controller pastes the invitation, then copies its reply back. Copy buttons sit beside the relevant step, with manual text available under View pairing text. Firefox permission help appears beside generation controls. Once connected, setup collapses into a connection bar.
+
+On desktop, the controller monitor and target controls sit next to the message editor. Head tracking and audio adjustments follow below the editor. Small screens stack preview/actions, messages/timing, tracking, then audio. Unsaved message edits are marked, with Apply messages live and Discard edits together. Sliders save immediately.
