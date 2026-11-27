@@ -1,10 +1,15 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRemote} from './remote.js';
-import {draw, createState} from './gaze.js';
+import {draw, createState, config} from './gaze.js';
 import {messageSettings, withMicrophonePermission} from './controller-data.js';
+import {parse} from 'yaml';
+import {readWorkspace,writeWorkspace,patchWorkspace,sameConfig,MESSAGE_DRAFT_KEY} from './workspace.js';
+import {WorkspaceSettings} from './WorkspaceSettings.jsx';
+import {Transcript} from './Typing.jsx';
+import {EMPTY_TRANSCRIPT,receiveTyping} from './typing.js';
 
 export function PrivacyNotice() {
-  return <p className="privacy"><span aria-hidden="true">◈</span><span>Camera and microphone data is processed locally and never recorded. Only settings, dot positions, and display state are shared with your paired controller.</span></p>;
+  return <p className="privacy"><span aria-hidden="true">◈</span><span>Camera and microphone data is processed locally and never recorded. Settings, dot positions, display state, and typing you choose to share go to your paired controller. Typed history stays in session memory and is not saved by this app.</span></p>;
 }
 
 export function AppHeader({controller = false}) {
@@ -85,40 +90,43 @@ export function Pairing({remote, controller = false}) {
 }
 
 const controls = [
-  ['Target speed', 'dot', 'speed', 0, 30, .5],
-  ['Target radius', 'dot', 'radius', 1, 100, 1],
-  ['Head movement range (degrees)', null, 'max_yaw_deg', 1, 90, 1],
+  ['Target speed', 'dot', 'speed', 0, 100, .5],
+  ['Target radius', 'dot', 'radius', 1, 200, 1],
+  ['Head movement range (degrees)', null, 'max_yaw_deg', .1, 90, .1],
   ['Smoothing', null, 'smooth_factor', 0, 1, .01],
-  ['Alignment tolerance', null, 'alignment_tolerance', 0, 300, 1],
+  ['Alignment tolerance', null, 'alignment_tolerance', 0, 4096, 1],
   ['Background volume', 'audio', 'background_volume', 0, 1, .01],
   ['Chime volume', 'audio', 'chime_volume', 0, 1, .01]
 ];
 
 function MessageEditor({cfg, connected, send}) {
-  const [draft, setDraft] = useState(cfg.text.messages.join('\n'));
-  const [seconds, setSeconds] = useState(String(cfg.text.seconds_per_message));
-  const [dirty, setDirty] = useState(false), [pending, setPending] = useState(null), [notice, setNotice] = useState('');
+  const [initialDraft] = useState(()=>{try{const saved=JSON.parse(localStorage.getItem(MESSAGE_DRAFT_KEY));return saved?.dirty&&typeof saved.draft==='string'&&typeof saved.seconds==='string'?saved:null;}catch{return null;}});
+  const [draft, setDraft] = useState(initialDraft?.draft??cfg.text.messages.join('\n'));
+  const [seconds, setSeconds] = useState(initialDraft?.seconds??String(cfg.text.seconds_per_message));
+  const [dirty, setDirty] = useState(!!initialDraft), [pending, setPending] = useState(null), [notice, setNotice] = useState('');
+  useEffect(()=>{try{localStorage.setItem(MESSAGE_DRAFT_KEY,JSON.stringify({draft,seconds,dirty}));}catch{setNotice('Could not save this message draft in browser storage.');}},[draft,seconds,dirty]);
   const saved = JSON.stringify(cfg.text.messages), savedSeconds = cfg.text.seconds_per_message;
   useEffect(() => {
     if (!dirty) { setDraft(JSON.parse(saved).join('\n')); setSeconds(String(savedSeconds)); }
     if (pending && JSON.stringify(pending.messages) === saved && pending.seconds_per_message === savedSeconds) {
-      setPending(null); setDirty(false); setNotice('Messages applied on the camera device.');
+      setPending(null); setDirty(false); setNotice(connected?'Saved to workspace · syncing to camera.':'Saved to this workspace.');
     }
-  }, [saved, savedSeconds, dirty, pending]);
+  }, [saved, savedSeconds, dirty, pending, connected]);
   useEffect(() => { if (!connected) { setPending(null); setNotice(''); } }, [connected]);
   function apply(event) {
     event.preventDefault();
     try {
       const patch = messageSettings(draft, seconds);
-      if (!send({type: 'settings', patch})) throw Error('Connect to the camera first.');
-      setPending(patch.text); setNotice('Sending messages…');
+      if (!send({type: 'settings', patch})) throw Error('Could not save messages. See the workspace error.');
+      setPending(patch.text); setNotice('Saving messages…');
     } catch (e) { setNotice(e.message); }
   }
-  return <section className="panel messages-panel"><div className="section-heading"><div><span className="eyebrow">ON-SCREEN CONTENT</span><h2>Messages</h2></div><span className={'badge'+(dirty ? ' pending' : '')}>{pending ? 'Sending…' : dirty ? 'Unsaved edits' : 'Up to date'}</span></div><p>Edit the rotation, then apply it to the current session.</p><form onSubmit={apply}><fieldset disabled={!connected}>
+  return <section className="panel messages-panel"><div className="section-heading"><div><span className="eyebrow">ON-SCREEN CONTENT</span><h2>Messages</h2></div><span className={'badge'+(dirty ? ' pending' : '')}>{pending ? 'Saving…' : dirty ? 'Draft saved' : 'Up to date'}</span></div><p>{connected?'Save this rotation to your workspace and the current session.':'Save a message rotation to your reusable workspace.'}</p><form onSubmit={apply}><fieldset>
     <div className="field-heading"><label htmlFor="controller-messages">Message list</label><span className="hint">One per line</span></div><textarea id="controller-messages" className="message-editor" value={draft} onChange={event => {setDraft(event.target.value); setDirty(true); setNotice(''); setPending(null);}} spellCheck/>
-    <div className="message-actions"><div><label htmlFor="message-seconds">Seconds per message</label><input id="message-seconds" type="number" min="0.1" max="3600" step="0.1" value={seconds} onChange={event => {setSeconds(event.target.value); setDirty(true); setNotice(''); setPending(null);}}/></div><button className="primary" type="submit" disabled={!dirty || !!pending}>Apply messages live</button></div>
+    <div className="message-actions"><div><label htmlFor="message-seconds">Seconds per message</label><input id="message-seconds" type="number" min="0.1" max="3600" step="0.1" value={seconds} onChange={event => {setSeconds(event.target.value); setDirty(true); setNotice(''); setPending(null);}}/></div><button className="primary" type="submit" disabled={!dirty || !!pending}>{connected?'Apply messages live':'Save messages'}</button></div>
+    <label className="check-setting"><input type="checkbox" checked={cfg.text.shuffle} onChange={event=>send({type:'settings',patch:{text:{shuffle:event.target.checked}}})}/>Shuffle messages</label>
     {dirty && <button className="text-button" type="button" onClick={() => {setDraft(cfg.text.messages.join('\n')); setSeconds(String(savedSeconds)); setDirty(false); setPending(null); setNotice('');}}>Discard edits</button>}
-  </fieldset></form><p className="form-notice" role="status">{notice || 'Changes apply immediately. Tracking keeps running.'}</p></section>;
+  </fieldset></form><p className="form-notice" role="status">{notice || (connected?'Changes apply live. Tracking keeps running.':'Build your workspace now; connect a client whenever you’re ready.')}</p></section>;
 }
 
 function Slider({control, cfg, patch}) {
@@ -137,26 +145,42 @@ function DotPreview({cfg, sample, connected, running, send, patch}) {
   return <section className="panel monitor-panel"><div className="section-heading"><div><span className="eyebrow">SESSION MONITOR</span><h2>Live preview</h2></div><span className={'badge'+(fresh ? ' live' : '')}>{fresh ? '● Live' : 'Paused'}</span></div>
     {cfg && <div className={'stage dot-preview'+(!fresh ? ' preview-paused' : '')}><canvas ref={canvas} width={cfg.screen.width} height={cfg.screen.height} aria-label="Live preview of target dot and head-controlled dot"/></div>}
     <div className="preview-caption"><span><i className="legend-dot target"/>Target</span><span><i className="legend-dot head"/>Head position</span><span className="hint">{sample?.state.aligned && fresh ? 'Aligned' : '12 updates / sec'}</span></div>
-    <p className="monitor-status" role="status">{!connected ? 'Connection lost. Reconnect to resume the preview.' : !running ? 'Waiting for the camera user to start the session.' : !fresh ? 'Waiting for live positions. Keep the camera page visible.' : sample.state.hasFace ? 'Face detected · following head movement' : 'No face detected · holding the last head position'}</p>
+    <p className="monitor-status" role="status">{!connected ? 'Workspace preview · connect a client to monitor live positions.' : !running ? 'Waiting for the camera user to start the session.' : !fresh ? 'Waiting for live positions. Keep the camera page visible.' : sample.state.hasFace ? 'Face detected · following head movement' : 'No face detected · holding the last head position'}</p>
     <div className="monitor-actions"><button className="secondary" disabled={!connected || !running || !sample?.state.hasFace} onClick={() => send({type:'recenter'})}>Recenter head position</button><button className="danger-quiet" disabled={!connected || !running} onClick={() => send({type:'stop'})}>Stop session</button></div>
-    {cfg && <fieldset disabled={!connected} className="quick-controls"><span className="field-caption">TARGET</span>{controls.slice(0,2).map(control => <Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset>}
+    {cfg && <fieldset className="quick-controls"><span className="field-caption">TARGET</span>{controls.slice(0,2).map(control => <Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset>}
   </section>;
 }
 
 export function Controller() {
-  const [snapshot, setSnapshot] = useState(null), [error, setError] = useState('');
-  const [sample, setSample] = useState(null);
-  const remote = useRemote(message => {
-    if (message.type === 'snapshot') { setSnapshot(message); setError(''); if(message.state)setSample({state:message.state,receivedAt:Date.now()}); }
-    if (message.type === 'telemetry') setSample({state:message.state,receivedAt:Date.now()});
-    if (message.type === 'error') setError(message.error);
+  const [transcript,setTranscript]=useState(EMPTY_TRANSCRIPT);
+  const [initial] = useState(()=>{try{return {saved:readWorkspace(localStorage)};}catch(e){return {saved:null,error:'Saved workspace: '+e.message};}});
+  const [cfg,setCfg]=useState(initial.saved?.cfg||null),[autoApply,setAutoApply]=useState(initial.saved?.autoApply??true);
+  const [snapshot,setSnapshot]=useState(null),[sample,setSample]=useState(null),[error,setError]=useState(initial.error||''),[editorKey,setEditorKey]=useState(0);
+  const cfgRef=useRef(cfg),autoRef=useRef(autoApply),applied=useRef(false);cfgRef.current=cfg;autoRef.current=autoApply;
+  const remote=useRemote(message=>{
+    if(message.type==='typing')setTranscript(previous=>receiveTyping(previous,message));
+    if(message.type==='snapshot'){setSnapshot(message);if(message.state)setSample({state:message.state,receivedAt:Date.now()});}
+    if(message.type==='telemetry')setSample({state:message.state,receivedAt:Date.now()});
+    if(message.type==='error')setError('Camera: '+message.error);
   });
-  const connected = remote.status === 'Connected', cfg = snapshot?.cfg;
-  function patch(value) { if (!remote.send({type: 'settings', patch: value})) setError('Connect to the camera first.'); }
-  return <main className="controller-page"><AppHeader controller/><div className="page-heading"><div><span className="eyebrow">REMOTE SESSION</span><h1>Session controller</h1><p>{connected ? 'Watch the session. Shape what comes next.' : 'Connect once. Guide the session from here.'}</p></div><span className={'badge'+(connected ? ' live' : '')}>{connected ? '● Connected' : 'Awaiting connection'}</span></div>
+  const connected=remote.status==='Connected';
+  useEffect(()=>{if(!connected){setSnapshot(null);setSample(null);}},[connected]);
+  useEffect(()=>{if(initial.saved)return;let active=true;(async()=>{try{const response=await fetch(import.meta.env.BASE_URL+'config.yaml',{cache:'no-store'});if(!response.ok)throw Error('config.yaml: HTTP '+response.status);const parsed=config(parse(await response.text()));if(!active)return;const next=writeWorkspace(localStorage,parsed,true);if(active){cfgRef.current=next;setCfg(next);}}catch(e){if(active)setError('Workspace could not load: '+e.message);}})();return()=>{active=false;};},[]);
+  useEffect(()=>{if(!connected){applied.current=false;return;}if(!applied.current&&snapshot&&snapshot.ready!==false&&cfg&&autoApply){applied.current=true;remote.send({type:'settings',patch:cfgRef.current,replace:true});}},[connected,snapshot,!!cfg,autoApply]);
+  function replace(next){try{const saved=writeWorkspace(localStorage,next,autoRef.current);cfgRef.current=saved;setCfg(saved);setError('');if(connected)remote.send({type:'settings',patch:saved,replace:true});return true;}catch(e){setError('Workspace: '+e.message);return false;}}
+  function patch(value){try{return replace(patchWorkspace(cfgRef.current,value));}catch(e){setError('Workspace: '+e.message);return false;}}
+  function send(message){return message.type==='settings'?patch(message.patch):remote.send(message);}
+  function useCamera(){if(!snapshot?.cfg)return;try{localStorage.removeItem(MESSAGE_DRAFT_KEY);if(replace(snapshot.cfg))setEditorKey(value=>value+1);}catch(e){setError(e.message);}}
+  const synced=connected&&cfg&&snapshot?.cfg&&sameConfig(cfg,snapshot.cfg);
+  return <main className="controller-page"><AppHeader controller/><div className="page-heading"><div><span className="eyebrow">PERSISTENT WORKSPACE</span><h1>Session controller</h1><p>Your messages, palette, and settings. Ready for any client.</p></div><span className={'badge'+(connected?' live':'')}>{connected?'● Connected':'Workspace saved on this browser'}</span></div>
     <Pairing controller remote={remote}/>
-    {error && <p role="alert" className="error">{error}</p>}
-    {cfg ? <div className="controller-workspace"><div className="monitor-column"><DotPreview cfg={cfg} sample={sample} connected={connected} running={snapshot?.running} send={remote.send} patch={patch}/></div><div className="editor-column"><MessageEditor cfg={cfg} connected={connected} send={remote.send}/><section className="panel"><div className="section-heading"><div><span className="eyebrow">FINE TUNING</span><h2>Head tracking</h2></div><span className="hint">Saves live</span></div><fieldset disabled={!connected}>{controls.slice(2,5).map(control => <Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset></section><section className="panel"><div className="section-heading"><div><span className="eyebrow">SOUND</span><h2>Audio levels</h2></div><span className="hint">Saves live</span></div><fieldset disabled={!connected}>{controls.slice(5).map(control => <Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset></section></div></div>
-      : <div className="setup-expectation"><span className="eyebrow">AFTER YOU CONNECT</span><p>Live dot preview <span>·</span> Message editing <span>·</span> Motion & audio controls</p></div>}
-    <footer><PrivacyNotice/><p>Head-pose tracking, not measured eye gaze. The camera user starts camera and audio on their device.</p></footer></main>;
+    {error&&<p role="alert" className="error">{error}</p>}
+    {cfg&&<><section className="panel workspace-bar"><div><strong>{synced?'Workspace synced to camera':connected?'Workspace and camera settings differ':'Your workspace is saved automatically'}</strong><p>{connected?'Edits save here and apply live. Use camera settings only when you want to replace this workspace.':'Configure everything before pairing. Settings persist across refreshes and client sessions.'}</p><label className="check-setting"><input type="checkbox" checked={autoApply} onChange={event=>{try{writeWorkspace(localStorage,cfgRef.current,event.target.checked);setAutoApply(event.target.checked);}catch(e){setError(e.message);}}}/>Apply my workspace automatically when a client connects</label></div><div className="inline-actions"><button className="secondary" disabled={!connected} onClick={()=>{applied.current=true;remote.send({type:'settings',patch:cfgRef.current,replace:true});}}>Apply workspace to camera</button><button className="text-button" disabled={!connected||!snapshot?.cfg} onClick={useCamera}>Use camera settings</button></div></section>
+    <div className="controller-workspace"><div className="monitor-column"><DotPreview cfg={cfg} sample={connected?sample:null} connected={connected} running={snapshot?.running} send={send} patch={patch}/></div><div className="editor-column"><Transcript data={transcript} connected={connected}/><MessageEditor key={editorKey} cfg={cfg} connected={connected} send={send}/>
+      <WorkspaceSettings cfg={cfg} patch={patch} replace={replace} part="text"/>
+      <section className="panel"><div className="section-heading"><div><span className="eyebrow">FINE TUNING</span><h2>Head tracking</h2></div><span className="hint">Saves live</span></div><fieldset>{controls.slice(2,5).map(control=><Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset></section>
+      <section className="panel"><div className="section-heading"><div><span className="eyebrow">SOUND</span><h2>Audio levels</h2></div><span className="hint">Saves live</span></div><fieldset>{controls.slice(5).map(control=><Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset></section>
+      <WorkspaceSettings cfg={cfg} patch={patch} replace={replace} part="settings"/>
+    </div></div></>}
+    <footer><PrivacyNotice/><p>Head-pose tracking, not measured eye gaze. The camera user starts camera and audio on their device. Workspaces are stored in this browser; clearing site data removes them.</p></footer></main>;
 }

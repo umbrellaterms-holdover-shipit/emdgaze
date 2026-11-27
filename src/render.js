@@ -10,12 +10,13 @@ export function fitScene(state, cfg, width, height) {
       bubbles: state.bubbles.map(b => ({radius: b.radius * size, max: b.max * size}))},
     cfg: {...cfg, screen: {width, height},
       dot: {...cfg.dot, radius: cfg.dot.radius * size},
-      text: {...cfg.text, font_size: Math.max(14, cfg.text.font_size * size), y_offset: cfg.text.y_offset * sy},
+      text: {...cfg.text, font_size: cfg.text.font_size * size, y_offset: cfg.text.y_offset * sy},
+      typing: {...cfg.typing, font_size: cfg.typing.font_size * size},
       link_distance_threshold: cfg.link_distance_threshold * Math.max(sx, sy)}
   };
 }
 
-export function paintScene(canvas, state, cfg, fill = false) {
+export function paintScene(canvas, state, cfg, fill = false, typing = null) {
   if (!canvas) return;
   const width = fill ? Math.max(1, canvas.clientWidth) : cfg.screen.width;
   const height = fill ? Math.max(1, canvas.clientHeight) : cfg.screen.height;
@@ -26,5 +27,5 @@ export function paintScene(canvas, state, cfg, fill = false) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   const fitted = fill ? fitScene(state, cfg, width, height) : {state, cfg};
-  draw(ctx, fitted.state, fitted.cfg);
+  draw(ctx, fitted.state, fitted.cfg, typing);
 }

@@ -31,3 +31,13 @@ test('paint uses the entire canvas viewport in fullscreen and restores configure
   assert.equal(canvas.width, 1200); assert.equal(canvas.height, 800);
   assert.deepEqual(backgrounds.at(-1), [0,0,1200,800]);
 });
+
+test('typing is scene text with configurable placement and scales in fullscreen', () => {
+  const cfg=config({typing:{font_name:'Georgia',font_size:32,y_percent:72}}),state=createState(cfg),words=[];
+  const ctx=new Proxy({fillText(text,x,y){words.push({text,x,y,font:this.font,opacity:this.globalAlpha});}}, {get:(target,key)=>target[key]??(()=>{})});
+  const canvas={clientWidth:390,clientHeight:844,getContext:()=>ctx};
+  paintScene(canvas,state,cfg,true,{word:'hello',opacity:.5});
+  const word=words.find(value=>value.text==='hello');
+  assert.equal(word.x,195);assert.equal(word.y,844*.72);assert.equal(word.font,'20.8px Georgia');assert.equal(word.opacity,.5);
+  assert.throws(()=>config({typing:{y_percent:101}}));
+});

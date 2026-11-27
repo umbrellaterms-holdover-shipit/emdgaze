@@ -15,8 +15,8 @@ background_sequence:
   - "PURPLE"
   
 text:
-  font_name: monospace
-  font_size: 20
+  font_name: sans-serif
+  font_size: 30
   color: text
   y_offset: -80
   messages:
@@ -26,6 +26,7 @@ text:
     - You are a looker
     - Just watch the dots
   seconds_per_message: 2
+  shuffle: true
 
 dot:
   radius: 15
@@ -40,6 +41,11 @@ timers:
 fps: 60
 max_yaw_deg: 18
 smooth_factor: 0.2
+
+# Display positions only; tracking remains horizontal.
+layout:
+  target_y_percent: 33.333333333333336
+  head_y_percent: 66.66666666666667
 
 # Volume ranges from 0 (silent) to 1 (full).
 audio:
