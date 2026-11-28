@@ -1,6 +1,9 @@
 export const defaults = {
   screen:{width:1200,height:800},
-  colors:{bg1:[20,20,25],text:[200,200,200],dot:[255,255,255],head:[255,0,0],head_center:[255,255,255],link:[255,255,255],ring:[255,255,255],guide:[50,50,60]},
+  colors:{bg1:[20,20,25],text:[200,200,200],dot:[255,255,255],head:[255,0,0],head_center:[255,255,255],link:[255,255,255],ring:[255,255,255],guide:[50,50,60],
+    RED:[235,65,65],ORANGE:[255,150,50],YELLOW:[255,225,75],GREEN:[134,245,136],BLUE:[30,60,150],INDIGO:[75,45,145],VIOLET:[155,95,235],
+    PURPLE:[90,40,140],PINK:[255,105,180],MAGENTA:[230,65,200],CYAN:[70,220,235],TEAL:[40,160,155],LIME:[185,235,80],
+    GOLD:[225,180,65],CORAL:[255,125,105],LAVENDER:[195,175,235],NAVY:[20,35,75],BROWN:[130,85,55],WHITE:[255,255,255],GRAY:[145,145,155],BLACK:[0,0,0]},
   background_sequence:['bg1'],
   text:{font_name:'sans-serif',font_size:30,color:'text',y_offset:-80,messages:['EMD Gaze Tracking'],seconds_per_message:5,shuffle:true},
   typing:{font_name:'monospace',font_size:20,color:'text',y_percent:80},

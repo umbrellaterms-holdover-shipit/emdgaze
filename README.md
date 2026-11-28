@@ -12,13 +12,13 @@ npm install
 npm run dev
 ```
 
-Open the localhost URL printed by Vite and click Start camera. Install requires network access or an existing npm cache. The model and WASM are served locally; there are no runtime CDN dependencies. R recenters your head position, Escape stops, Fullscreen expands the canvas. Settings accepts original YAML or JSON. See Configuration below.
+Open the localhost URL printed by Vite and click Start camera. Install requires network access or an existing npm cache. The model and WASM are served locally; there are no runtime CDN dependencies. Use Recenter to center your head position, Escape to stop, and Fullscreen to expand the canvas. Settings provides visual controls for messages, fonts, positions, colors, motion, tracking, and audio. See Configuration below.
 
 ## Configuration
 
 Edit `public/config.yaml` in development, or `config.yaml` alongside `index.html` in the deployed site or extracted web ZIP. Refresh the browser to load changes. No rebuild is needed when editing the deployed file. In development Vite copies the public file into the next build automatically.
 
-The application loads the YAML before enabling the camera. Browser Settings shows the effective YAML; Apply stores only values that differ from the site configuration. Nested mappings merge, arrays replace. Reset browser overrides immediately clears them and restores site settings. The old full-config localStorage key is intentionally ignored so it cannot mask changes to the YAML; copy any wanted old settings into the editor or file manually. Invalid site configuration prevents camera startup and shows an error.
+The application loads the YAML before enabling the camera. Camera Settings provides the same visual editors as the controller; changes apply live and save only values that differ from the site configuration. Nested mappings merge, arrays replace. Reset browser overrides immediately clears them and restores site settings. The old full-config localStorage key is intentionally ignored so it cannot mask changes to the YAML; copy any wanted old settings into the site configuration file manually. Invalid site configuration prevents camera startup and shows an error.
 
 ## Distribute
 
@@ -65,7 +65,7 @@ If Firefox cannot gather addresses without capture permission, expand Firefox pe
 Both pages state that the app processes camera and microphone data locally and never records it. Settings and scene data are shared with the paired controller only.
 ## Interface layout
 
-The Camera and Controller tabs switch between local camera operation and remote session control. Camera startup, recentering, and fullscreen are grouped above the canvas. Pair a controller opens the guided invitation/reply exchange; Advanced settings contains the local YAML editor.
+The Camera and Controller tabs switch between local camera operation and remote session control. Camera startup, recentering, and fullscreen are grouped above the canvas. Pair a controller opens the guided invitation/reply exchange; Settings opens the shared visual settings panels.
 
 Pairing follows two ordered steps: the camera sends an invitation, then pastes the controller reply; the controller pastes the invitation, then copies its reply back. Copy buttons sit beside the relevant step, with manual text available under View pairing text. Firefox permission help appears beside generation controls. Once connected, setup collapses into a connection bar.
 
@@ -75,7 +75,7 @@ On desktop, the controller monitor and target controls sit next to the message e
 Fullscreen fills the entire viewport with the scene background and overlays the session toolbar, instead of fitting a fixed 1200×800 image inside black bars. Dot positions are mapped to the viewport dimensions, with round dots and readable text. A ResizeObserver repaints on size/orientation changes even before the camera starts. Rendering changes do not alter tracking calibration, motion physics, or saved screen settings. Exiting restores the configured canvas dimensions. iPhone/iPad uses this layout in the in-page fullscreen fallback; Safari may retain browser chrome.
 ## Persistent controller workspace and complete settings
 
-The controller stores its own complete workspace in `emdgaze-controller-workspace-v1`, separate from camera-side browser overrides. On first use it starts with the site configuration; subsequent visits restore the workspace without needing a client connection. All controls remain editable while disconnected. Committed settings save locally and apply live when connected. Message drafts also survive reloads in a separate controller-only key.
+The controller stores its own complete workspace in `emdgaze-controller-workspace-v1`, separate from camera-side browser overrides. On first use it immediately displays built-in settings while loading site defaults; subsequent visits restore the workspace without needing a client connection. Failed site loading or browser storage access cannot hide the editors, and edits made during loading are preserved. All controls remain editable while disconnected. Committed settings save locally and apply live when connected. Message drafts also survive reloads in a separate controller-only key.
 
 Apply my workspace automatically when a client connects is enabled by default and persists as a preference. The first ready client snapshot triggers a full workspace application, without replacing the saved workspace with the client's settings. Turn it off to connect and inspect a client first, or use Apply workspace to camera explicitly. Use camera settings intentionally replaces the controller workspace and clears an unapplied message draft. Workspaces are browser/origin-specific; clearing site storage removes them.
 
@@ -91,3 +91,5 @@ The camera page captures ordinary typing automatically, without selecting an inp
 When connected with sharing enabled, only newly entered text is sent to the paired controller. Sharing-off or disconnected input is not replayed on reconnection. The controller keeps a readable session history and a separate Live now area with the latest 12 completed words plus the current partial word. History follows the stream when at the bottom; scrolling back holds the reading position and shows Jump to live with an unread completed-word count. The present keeps updating independently. Client-stream boundaries and sharing pauses are marked. History stays in page memory across disconnects, never enters localStorage/workspace configuration, and clears when the controller page is refreshed or closed. A 200,000-character/1,000-block history limit trims oldest text with a visible notice.
 
 Fullscreen controls are hidden until the top control region is hovered or keyboard-focused. Touch users tap the scene to reveal them for three seconds. The current word remains part of the scene, and the in-page fullscreen height adapts to the visual viewport when the mobile keyboard opens. Camera/audio privacy copy now separately explains optional shared typing and session-only typed history.
+
+The built-in named palette includes a full ALLCAPS rainbow plus CYAN, TEAL, LIME, GOLD, CORAL, LAVENDER, NAVY, BROWN, PINK, MAGENTA, PURPLE, WHITE, GRAY, and BLACK. Existing workspaces gain missing defaults while retaining their own color values and background sequence. Camera message drafts use a separate browser-storage key from controller drafts.

@@ -3,6 +3,16 @@ import {merge} from './config.js';
 
 export const WORKSPACE_KEY = 'emdgaze-controller-workspace-v1';
 export const MESSAGE_DRAFT_KEY = 'emdgaze-controller-messages-draft-v1';
+export const CAMERA_MESSAGE_DRAFT_KEY = 'emdgaze-camera-messages-draft-v1';
+
+export function initialWorkspace(storage) {
+  try {
+    const saved=readWorkspace(storage);
+    return {saved,cfg:saved?.cfg||config(),autoApply:saved?.autoApply??true};
+  } catch(error) {
+    return {saved:null,cfg:config(),autoApply:true,error:'Saved workspace: '+error.message};
+  }
+}
 
 export function readWorkspace(storage) {
   const value = storage.getItem(WORKSPACE_KEY);

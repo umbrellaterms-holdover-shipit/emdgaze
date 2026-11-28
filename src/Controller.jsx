@@ -3,7 +3,7 @@ import {createRemote} from './remote.js';
 import {draw, createState, config} from './gaze.js';
 import {messageSettings, withMicrophonePermission} from './controller-data.js';
 import {parse} from 'yaml';
-import {readWorkspace,writeWorkspace,patchWorkspace,sameConfig,MESSAGE_DRAFT_KEY} from './workspace.js';
+import {initialWorkspace,writeWorkspace,patchWorkspace,sameConfig,MESSAGE_DRAFT_KEY,CAMERA_MESSAGE_DRAFT_KEY} from './workspace.js';
 import {WorkspaceSettings} from './WorkspaceSettings.jsx';
 import {Transcript} from './Typing.jsx';
 import {EMPTY_TRANSCRIPT,receiveTyping} from './typing.js';
@@ -110,34 +110,35 @@ const controls = [
   ['Chime volume', 'audio', 'chime_volume', 0, 1, .01]
 ];
 
-function MessageEditor({cfg, connected, send}) {
-  const [initialDraft] = useState(()=>{try{const saved=JSON.parse(localStorage.getItem(MESSAGE_DRAFT_KEY));return saved?.dirty&&typeof saved.draft==='string'&&typeof saved.seconds==='string'?saved:null;}catch{return null;}});
+function MessageEditor({cfg, connected, send, local=false}) {
+  const draftKey=local?CAMERA_MESSAGE_DRAFT_KEY:MESSAGE_DRAFT_KEY;
+  const [initialDraft] = useState(()=>{try{const saved=JSON.parse(localStorage.getItem(draftKey));return saved?.dirty&&typeof saved.draft==='string'&&typeof saved.seconds==='string'?saved:null;}catch{return null;}});
   const [draft, setDraft] = useState(initialDraft?.draft??cfg.text.messages.join('\n'));
   const [seconds, setSeconds] = useState(initialDraft?.seconds??String(cfg.text.seconds_per_message));
   const [dirty, setDirty] = useState(!!initialDraft), [pending, setPending] = useState(null), [notice, setNotice] = useState('');
-  useEffect(()=>{try{localStorage.setItem(MESSAGE_DRAFT_KEY,JSON.stringify({draft,seconds,dirty}));}catch{setNotice('Could not save this message draft in browser storage.');}},[draft,seconds,dirty]);
+  useEffect(()=>{try{localStorage.setItem(draftKey,JSON.stringify({draft,seconds,dirty}));}catch{setNotice('Could not save this message draft in browser storage.');}},[draft,seconds,dirty,draftKey]);
   const saved = JSON.stringify(cfg.text.messages), savedSeconds = cfg.text.seconds_per_message;
   useEffect(() => {
     if (!dirty) { setDraft(JSON.parse(saved).join('\n')); setSeconds(String(savedSeconds)); }
     if (pending && JSON.stringify(pending.messages) === saved && pending.seconds_per_message === savedSeconds) {
-      setPending(null); setDirty(false); setNotice(connected?'Saved to workspace · syncing to camera.':'Saved to this workspace.');
+      setPending(null); setDirty(false); setNotice(local?'Saved on this device.':connected?'Saved to workspace · syncing to camera.':'Saved to this workspace.');
     }
-  }, [saved, savedSeconds, dirty, pending, connected]);
+  }, [saved, savedSeconds, dirty, pending, connected,local]);
   useEffect(() => { if (!connected) { setPending(null); setNotice(''); } }, [connected]);
   function apply(event) {
     event.preventDefault();
     try {
       const patch = messageSettings(draft, seconds);
-      if (!send({type: 'settings', patch})) throw Error('Could not save messages. See the workspace error.');
+      if (!send({type: 'settings', patch})) throw Error('Could not save messages. See the settings error.');
       setPending(patch.text); setNotice('Saving messages…');
     } catch (e) { setNotice(e.message); }
   }
-  return <section className="panel messages-panel"><div className="section-heading"><div><span className="eyebrow">ON-SCREEN CONTENT</span><h2>Messages</h2></div><span className={'badge'+(dirty ? ' pending' : '')}>{pending ? 'Saving…' : dirty ? 'Draft saved' : 'Up to date'}</span></div><p>{connected?'Save this rotation to your workspace and the current session.':'Save a message rotation to your reusable workspace.'}</p><form onSubmit={apply}><fieldset>
+  return <section className="panel messages-panel"><div className="section-heading"><div><span className="eyebrow">ON-SCREEN CONTENT</span><h2>Messages</h2></div><span className={'badge'+(dirty ? ' pending' : '')}>{pending ? 'Saving…' : dirty ? 'Draft saved' : 'Up to date'}</span></div><p>{local?'Edit the messages shown in your camera session.':connected?'Save this rotation to your workspace and the current session.':'Save a message rotation to your reusable workspace.'}</p><form onSubmit={apply}><fieldset>
     <div className="field-heading"><label htmlFor="controller-messages">Message list</label><span className="hint">One per line</span></div><textarea id="controller-messages" className="message-editor" value={draft} onChange={event => {setDraft(event.target.value); setDirty(true); setNotice(''); setPending(null);}} spellCheck/>
-    <div className="message-actions"><div><label htmlFor="message-seconds">Seconds per message</label><input id="message-seconds" type="number" min="0.1" max="3600" step="0.1" value={seconds} onChange={event => {setSeconds(event.target.value); setDirty(true); setNotice(''); setPending(null);}}/></div><button className="primary" type="submit" disabled={!dirty || !!pending}>{connected?'Apply messages live':'Save messages'}</button></div>
+    <div className="message-actions"><div><label htmlFor="message-seconds">Seconds per message</label><input id="message-seconds" type="number" min="0.1" max="3600" step="0.1" value={seconds} onChange={event => {setSeconds(event.target.value); setDirty(true); setNotice(''); setPending(null);}}/></div><button className="primary" type="submit" disabled={!dirty || !!pending}>{local?'Apply messages':connected?'Apply messages live':'Save messages'}</button></div>
     <label className="check-setting"><input type="checkbox" checked={cfg.text.shuffle} onChange={event=>send({type:'settings',patch:{text:{shuffle:event.target.checked}}})}/>Shuffle messages</label>
     {dirty && <button className="text-button" type="button" onClick={() => {setDraft(cfg.text.messages.join('\n')); setSeconds(String(savedSeconds)); setDirty(false); setPending(null); setNotice('');}}>Discard edits</button>}
-  </fieldset></form><p className="form-notice" role="status">{notice || (connected?'Changes apply live. Tracking keeps running.':'Build your workspace now; connect a client whenever you’re ready.')}</p></section>;
+  </fieldset></form><p className="form-notice" role="status">{notice || (local?'Changes apply live and are saved on this device.':connected?'Changes apply live. Tracking keeps running.':'Build your workspace now; connect a client whenever you’re ready.')}</p></section>;
 }
 
 function Slider({control, cfg, patch}) {
@@ -162,10 +163,22 @@ function DotPreview({cfg, sample, connected, running, send, patch}) {
   </section>;
 }
 
+export function SettingsPanels({cfg,patch,replace,send,connected=false,local=false}) {
+  return <><MessageEditor cfg={cfg} connected={connected} send={send} local={local}/>
+          <WorkspaceSettings cfg={cfg} patch={patch} replace={replace} part="text"/>
+      {local&&<section className="panel"><h2>Target motion</h2><fieldset>{controls.slice(0,2).map(control=><Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset></section>}
+      <section className="panel"><div className="section-heading"><div><span className="eyebrow">FINE TUNING</span><h2>Head tracking</h2></div><span className="hint">Saves live</span></div><fieldset>{controls.slice(2,5).map(control=><Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset></section>
+      <section className="panel"><div className="section-heading"><div><span className="eyebrow">SOUND</span><h2>Audio levels</h2></div><span className="hint">Saves live</span></div><fieldset>{controls.slice(5).map(control=><Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset></section>
+      <WorkspaceSettings cfg={cfg} patch={patch} replace={replace} part="settings"/>
+  </>;
+}
+
 export function Controller() {
   const [transcript,setTranscript]=useState(EMPTY_TRANSCRIPT);
-  const [initial] = useState(()=>{try{return {saved:readWorkspace(localStorage)};}catch(e){return {saved:null,error:'Saved workspace: '+e.message};}});
-  const [cfg,setCfg]=useState(initial.saved?.cfg||null),[autoApply,setAutoApply]=useState(initial.saved?.autoApply??true);
+  const [initial] = useState(()=>initialWorkspace({getItem:key=>localStorage.getItem(key)}));
+  const [cfg,setCfg]=useState(initial.cfg),[autoApply,setAutoApply]=useState(initial.autoApply);
+  const [loaded,setLoaded]=useState(!!initial.saved);
+  const edited=useRef(false);
   const [snapshot,setSnapshot]=useState(null),[sample,setSample]=useState(null),[error,setError]=useState(initial.error||''),[editorKey,setEditorKey]=useState(0);
   const cfgRef=useRef(cfg),autoRef=useRef(autoApply),applied=useRef(false);cfgRef.current=cfg;autoRef.current=autoApply;
   const remote=useRemote(message=>{
@@ -176,9 +189,9 @@ export function Controller() {
   });
   const connected=remote.status==='Connected';
   useEffect(()=>{if(!connected){setSnapshot(null);setSample(null);}},[connected]);
-  useEffect(()=>{if(initial.saved)return;let active=true;(async()=>{try{const response=await fetch(import.meta.env.BASE_URL+'config.yaml',{cache:'no-store'});if(!response.ok)throw Error('config.yaml: HTTP '+response.status);const parsed=config(parse(await response.text()));if(!active)return;const next=writeWorkspace(localStorage,parsed,true);if(active){cfgRef.current=next;setCfg(next);}}catch(e){if(active)setError('Workspace could not load: '+e.message);}})();return()=>{active=false;};},[]);
-  useEffect(()=>{if(!connected){applied.current=false;return;}if(!applied.current&&snapshot&&snapshot.ready!==false&&cfg&&autoApply){applied.current=true;remote.send({type:'settings',patch:cfgRef.current,replace:true});}},[connected,snapshot,!!cfg,autoApply]);
-  function replace(next){try{const saved=writeWorkspace(localStorage,next,autoRef.current);cfgRef.current=saved;setCfg(saved);setError('');if(connected)remote.send({type:'settings',patch:saved,replace:true});return true;}catch(e){setError('Workspace: '+e.message);return false;}}
+  useEffect(()=>{if(initial.saved)return;let active=true;(async()=>{try{const response=await fetch(import.meta.env.BASE_URL+'config.yaml',{cache:'no-store'});if(!response.ok)throw Error('config.yaml: HTTP '+response.status);const parsed=config(parse(await response.text()));if(!active||edited.current)return;cfgRef.current=parsed;setCfg(parsed);try{writeWorkspace(localStorage,parsed,autoRef.current);}catch(e){setError('Workspace is available, but browser storage could not save it: '+e.message);}}catch(e){if(active)setError('Site defaults could not load; built-in settings remain available. '+e.message);}finally{if(active)setLoaded(true);}})();return()=>{active=false;};},[]);
+  useEffect(()=>{if(!connected){applied.current=false;return;}if(!applied.current&&loaded&&snapshot&&snapshot.ready!==false&&autoApply){applied.current=true;remote.send({type:'settings',patch:cfgRef.current,replace:true});}},[connected,snapshot,loaded,autoApply]);
+  function replace(next){try{const saved=config(next);edited.current=true;cfgRef.current=saved;setCfg(saved);setError('');try{writeWorkspace(localStorage,saved,autoRef.current);}catch(e){setError('Settings apply now, but browser storage could not save them: '+e.message);}if(connected)remote.send({type:'settings',patch:saved,replace:true});return true;}catch(e){setError('Workspace: '+e.message);return false;}}
   function patch(value){try{return replace(patchWorkspace(cfgRef.current,value));}catch(e){setError('Workspace: '+e.message);return false;}}
   function send(message){return message.type==='settings'?patch(message.patch):remote.send(message);}
   function useCamera(){if(!snapshot?.cfg)return;try{localStorage.removeItem(MESSAGE_DRAFT_KEY);if(replace(snapshot.cfg))setEditorKey(value=>value+1);}catch(e){setError(e.message);}}
@@ -186,12 +199,9 @@ export function Controller() {
   return <main className="controller-page"><AppHeader controller/><div className="page-heading"><div><span className="eyebrow">PERSISTENT WORKSPACE</span><h1>Session controller</h1><p>Your messages, palette, and settings. Ready for any client.</p></div><span className={'badge'+(connected?' live':'')}>{connected?'● Connected':'Workspace saved on this browser'}</span></div>
     <Pairing controller remote={remote}/>
     {error&&<p role="alert" className="error">{error}</p>}
-    {cfg&&<><section className="panel workspace-bar"><div><strong>{synced?'Workspace synced to camera':connected?'Workspace and camera settings differ':'Your workspace is saved automatically'}</strong><p>{connected?'Edits save here and apply live. Use camera settings only when you want to replace this workspace.':'Configure everything before pairing. Settings persist across refreshes and client sessions.'}</p><label className="check-setting"><input type="checkbox" checked={autoApply} onChange={event=>{try{writeWorkspace(localStorage,cfgRef.current,event.target.checked);setAutoApply(event.target.checked);}catch(e){setError(e.message);}}}/>Apply my workspace automatically when a client connects</label></div><div className="inline-actions"><button className="secondary" disabled={!connected} onClick={()=>{applied.current=true;remote.send({type:'settings',patch:cfgRef.current,replace:true});}}>Apply workspace to camera</button><button className="text-button" disabled={!connected||!snapshot?.cfg} onClick={useCamera}>Use camera settings</button></div></section>
-    <div className="controller-workspace"><div className="monitor-column"><DotPreview cfg={cfg} sample={connected?sample:null} connected={connected} running={snapshot?.running} send={send} patch={patch}/></div><div className="editor-column"><Transcript data={transcript} connected={connected}/><MessageEditor key={editorKey} cfg={cfg} connected={connected} send={send}/>
-      <WorkspaceSettings cfg={cfg} patch={patch} replace={replace} part="text"/>
-      <section className="panel"><div className="section-heading"><div><span className="eyebrow">FINE TUNING</span><h2>Head tracking</h2></div><span className="hint">Saves live</span></div><fieldset>{controls.slice(2,5).map(control=><Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset></section>
-      <section className="panel"><div className="section-heading"><div><span className="eyebrow">SOUND</span><h2>Audio levels</h2></div><span className="hint">Saves live</span></div><fieldset>{controls.slice(5).map(control=><Slider key={control[2]} control={control} cfg={cfg} patch={patch}/>)}</fieldset></section>
-      <WorkspaceSettings cfg={cfg} patch={patch} replace={replace} part="settings"/>
+    {cfg&&<><section className="panel workspace-bar"><div><strong>{!loaded?'Loading site defaults · settings are available now':synced?'Workspace synced to camera':connected?'Workspace and camera settings differ':'Your workspace is saved automatically'}</strong><p>{connected?'Edits save here and apply live. Use camera settings only when you want to replace this workspace.':'Configure everything before pairing. Settings persist across refreshes and client sessions.'}</p><label className="check-setting"><input type="checkbox" checked={autoApply} onChange={event=>{edited.current=true;autoRef.current=event.target.checked;setAutoApply(event.target.checked);try{writeWorkspace(localStorage,cfgRef.current,event.target.checked);}catch(e){setError(e.message);}}}/>Apply my workspace automatically when a client connects</label></div><div className="inline-actions"><button className="secondary" disabled={!connected||!loaded} onClick={()=>{applied.current=true;remote.send({type:'settings',patch:cfgRef.current,replace:true});}}>Apply workspace to camera</button><button className="text-button" disabled={!connected||!snapshot?.cfg} onClick={useCamera}>Use camera settings</button></div></section>
+    <div className="controller-workspace"><div className="monitor-column"><DotPreview cfg={cfg} sample={connected?sample:null} connected={connected} running={snapshot?.running} send={send} patch={patch}/></div><div className="editor-column"><Transcript data={transcript} connected={connected}/><SettingsPanels key={editorKey} cfg={cfg} connected={connected} send={send} patch={patch} replace={replace}/>
+
     </div></div></>}
     <footer><PrivacyNotice/><p>Head-pose tracking, not measured eye gaze. The camera user starts camera and audio on their device. Workspaces are stored in this browser; clearing site data removes them.</p></footer></main>;
 }

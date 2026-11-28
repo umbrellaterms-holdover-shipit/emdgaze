@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {config,createState,reconfigureState,step,draw} from './gaze.js';
-import {readWorkspace,writeWorkspace,patchWorkspace,WORKSPACE_KEY,renameColor,rgbToHex,hexToRgb,sameConfig} from './workspace.js';
+import {initialWorkspace,readWorkspace,writeWorkspace,patchWorkspace,WORKSPACE_KEY,renameColor,rgbToHex,hexToRgb,sameConfig} from './workspace.js';
 
 test('controller workspace survives new sessions and does not touch client overrides',()=>{
   const data=new Map([['emdgaze-overrides-v1','{"dot":{"speed":2}}']]);
@@ -48,4 +48,22 @@ test('Y placement renders at configured percentages without changing horizontal 
   assert.equal(circles[0][1],160);assert.equal(circles[1][1],640);
   assert.equal(step(state,cfg,0),true);
   assert.throws(()=>config({layout:{target_y_percent:101}}));
+});
+
+
+test('first-start and unavailable storage always provide an editable workspace immediately',()=>{
+  for(const storage of [{getItem:()=>null},{getItem:()=>'{broken'},{getItem:()=>{throw Error('Storage blocked');}}]){
+    const initial=initialWorkspace(storage);
+    assert.ok(initial.cfg);assert.equal(initial.saved,null);assert.equal(initial.autoApply,true);
+    assert.equal(initial.cfg.text.font_name,'sans-serif');assert.equal(initial.cfg.text.font_size,30);
+    assert.ok(initial.cfg.typing.y_percent>initial.cfg.layout.head_y_percent);
+  }
+});
+
+test('new ALLCAPS palette colors are added to old workspaces while preserving custom values and sequence',()=>{
+  const saved={cfg:{colors:{BLUE:[1,2,3],CUSTOM:[4,5,6]},background_sequence:['CUSTOM','BLUE']},autoApply:false};
+  const initial=initialWorkspace({getItem:()=>JSON.stringify(saved)});
+  for(const name of ['RED','ORANGE','YELLOW','GREEN','BLUE','INDIGO','VIOLET','TEAL','CORAL','BLACK','WHITE'])assert.equal(initial.cfg.colors[name].length,3);
+  assert.deepEqual(initial.cfg.colors.BLUE,[1,2,3]);assert.deepEqual(initial.cfg.background_sequence,['CUSTOM','BLUE']);
+  assert.equal(initial.autoApply,false);
 });
