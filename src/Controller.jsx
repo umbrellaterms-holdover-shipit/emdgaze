@@ -7,6 +7,8 @@ import {readWorkspace,writeWorkspace,patchWorkspace,sameConfig,MESSAGE_DRAFT_KEY
 import {WorkspaceSettings} from './WorkspaceSettings.jsx';
 import {Transcript} from './Typing.jsx';
 import {EMPTY_TRANSCRIPT,receiveTyping} from './typing.js';
+import {BugReport} from './BugReport.jsx';
+import {createDiagnostics} from './diagnostics.js';
 
 export function PrivacyNotice() {
   return <p className="privacy"><span aria-hidden="true">◈</span><span>Camera and microphone data is processed locally and never recorded. Settings, dot positions, display state, and typing you choose to share go to your paired controller. Typed history stays in session memory and is not saved by this app.</span></p>;
@@ -21,14 +23,18 @@ export function useRemote(onMessage, getSnapshot) {
   handlers.current = {onMessage, getSnapshot};
   const [status, setStatus] = useState('Not connected');
   const [diagnostic, setDiagnostic] = useState('');
+  const [report,setReport] = useState('');
+  const attemptId = useRef(0);
   useEffect(() => () => connection.current?.close(), []);
   function begin() {
+    const id=++attemptId.current;
     connection.current?.close();
     setStatus('Preparing connection…');
     setDiagnostic('');
     const remote = createRemote({
       onMessage: message => handlers.current.onMessage(message),
       onDiagnostic: setDiagnostic,
+      onReport: text => {if(attemptId.current===id)setReport(text);},
       onStatus: next => {
         setStatus(next);
         if (next === 'Connected') {
@@ -40,7 +46,11 @@ export function useRemote(onMessage, getSnapshot) {
     connection.current = remote;
     return remote;
   }
-  return {status, diagnostic, begin, accept: text => connection.current.accept(text), send: message => connection.current?.send(message) || false,
+  return {status, diagnostic, report, begin, accept: text => connection.current.accept(text), send: message => connection.current?.send(message) || false,
+    reportFailure(error) {
+      if(connection.current)connection.current.reportFailure('pairing-action',error?.name||'Error');
+      else {const diagnostics=createDiagnostics(setReport);diagnostics.record('operation-error',{errorName:error?.name||'Error'});diagnostics.fail('pairing-setup');}
+    },
     disconnect() { connection.current?.close(); connection.current = null; setStatus('Not connected'); setDiagnostic(''); }};
 }
 
@@ -57,7 +67,7 @@ export function Pairing({remote, controller = false}) {
   }
   async function perform(action) {
     setBusy(true); setError('');
-    try { await action(); } catch (e) { setError(e.message); } finally { setBusy(false); }
+    try { await action(); } catch (e) { setError(e.message); remote.reportFailure(e); } finally { setBusy(false); }
   }
   function disconnect() { remote.disconnect(); setOutput(''); setInput(''); setAccepted(false); setCopied(false); setError(''); }
   async function copy(text) {
@@ -70,7 +80,7 @@ export function Pairing({remote, controller = false}) {
   function permissionHelp() {
     return <details className="permission-help" open={error ? true : undefined}><summary>Firefox having trouble? Try permission access</summary><p>Temporarily allow the microphone to create {controller ? 'your reply' : 'an invitation'}. It stops automatically once the pairing text is ready. No audio is recorded or shared.</p><button className="secondary" disabled={busy || (controller && !input.trim())} onClick={() => perform(() => withMicrophonePermission(generate, navigator.mediaDevices, stream => {permissionStream.current = stream;}))}>Allow microphone and {controller ? 'create reply' : 'create invitation'}</button></details>;
   }
-  if (remote.status === 'Connected') return <section className="connection-bar" aria-label="Device connection"><div><span className="status-dot online"/><strong>{controller ? 'Camera connected' : 'Controller connected'}</strong><span className="connection-detail">Changes sync live</span></div><button className="text-button" onClick={disconnect}>Disconnect</button></section>;
+  if (remote.status === 'Connected') return <><section className="connection-bar" aria-label="Device connection"><div><span className="status-dot online"/><strong>{controller ? 'Camera connected' : 'Controller connected'}</strong><span className="connection-detail">Changes sync live</span></div><button className="text-button" onClick={disconnect}>Disconnect</button></section><BugReport report={remote.report}/></>;
   return <section className="panel pairing"><div className="section-heading"><div><span className="eyebrow">DEVICE SETUP</span><h2>{controller ? 'Connect to the camera' : 'Connect a controller'}</h2></div><span className={'badge'+(busy ? ' pending' : '')}>{busy ? 'Preparing…' : output ? 'Step 2 of 2' : 'Step 1 of 2'}</span></div>
     <p>{controller ? 'Ask the camera user for an invitation. Exchange the pairing text once, then control the session here.' : 'The other person opens the controller page. Exchange pairing text once to link your devices.'}</p>
     {!controller && <div className="controller-address"><span className="field-caption">Controller address · open on the other device</span><a href="#/controller" target="_blank" rel="noopener">{location.href.split('#')[0]}#/controller</a></div>}
@@ -85,6 +95,7 @@ export function Pairing({remote, controller = false}) {
       </div></li>
     </ol>
     {(busy || error || output) && <div className="pair-feedback"><p role="status">{remote.status}</p>{error && <p role="alert" className="error">{error}</p>}{output && remote.diagnostic && <p className="hint">{remote.diagnostic}</p>}{!busy && <button className="text-button" onClick={disconnect}>Start over</button>}</div>}
+    <BugReport report={remote.report}/>
     <details className="network-help"><summary>Connection & privacy details</summary><p>Keep both pages visible. Public STUN helps devices connect across networks, but some networks require a relay, which this app does not use. Pairing text is private session access.</p><PrivacyNotice/></details>
   </section>;
 }

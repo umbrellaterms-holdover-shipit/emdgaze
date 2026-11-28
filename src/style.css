@@ -325,3 +325,9 @@ input[type=color] { width:48px; height:48px; min-width:48px; padding:4px; border
 .range-setting output { color:var(--mint); font-variant-numeric:tabular-nums; }
 .range-setting input[type=range] { width:100%; min-width:0; padding:0; accent-color:var(--mint); cursor:pointer; }
 @media(prefers-reduced-motion:reduce) { .camera-stage .stage-toolbar { transition:none; } }
+
+.bug-report { padding:18px; margin-top:18px; border:1px solid #9c7850; border-radius:12px; background:#211e19; }
+.bug-report h3 { margin:0 0 8px; }
+.bug-report p { font-size:13px; line-height:1.6; }
+.bug-report textarea { width:100%; min-height:200px; margin-top:12px; font:12px monospace; }
+@media(max-width:600px) { .bug-report .inline-actions { align-items:stretch; flex-direction:column; } }

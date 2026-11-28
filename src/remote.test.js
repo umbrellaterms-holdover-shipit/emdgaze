@@ -48,6 +48,54 @@ test('public candidate detection does not confuse host addresses with STUN resul
   assert.deepEqual(candidateSummary('v=0\r\na=candidate:2 1 udp 123 192.0.2.1 5000 typ srflx\r\n'), {count: 1, publicAddress: true});
 });
 
+test('controller reply survives gathering timeout after early connection failure with public candidates', async () => {
+  const original=globalThis.RTCPeerConnection;
+  class Peer extends EventTarget {
+    iceGatheringState='gathering';iceConnectionState='disconnected';connectionState='failed';
+    async setRemoteDescription(value){this.remoteDescription=value;}
+    async createAnswer(){return {type:'answer',sdp:'v=0\r\na=candidate:1 1 udp 123 192.0.2.1 5000 typ srflx\r\n'};}
+    async setLocalDescription(value){this.localDescription=value;}
+    close(){}
+  }
+  globalThis.RTCPeerConnection=Peer;
+  try {
+    const statuses=[];
+    const remote=createRemote({onMessage(){},onStatus:value=>statuses.push(value)}, {gatherTimeoutMs:1});
+    const reply=JSON.parse(await remote.answer(JSON.stringify({type:'offer',sdp:'v=0\r\n'})));
+    assert.equal(reply.type,'answer');assert.equal(candidateSummary(reply.sdp).publicAddress,true);
+    assert.match(statuses.at(-1),/Reply ready/);remote.close();
+  } finally {globalThis.RTCPeerConnection=original;}
+});
+
+test('public candidates release the reply before slow STUN gathering times out', async () => {
+  const original=globalThis.RTCPeerConnection;
+  let peer;
+  class Peer extends EventTarget {
+    constructor(){super();peer=this;}
+    iceGatheringState='gathering';iceConnectionState='checking';connectionState='connecting';
+    async setRemoteDescription(value){this.remoteDescription=value;}
+    async createAnswer(){return {type:'answer',sdp:'v=0\r\n'};}
+    async setLocalDescription(value){
+      this.localDescription={...value,sdp:value.sdp+'a=candidate:1 1 udp 123 192.0.2.1 5000 typ srflx\r\n'};
+    }
+    close(){}
+  }
+  globalThis.RTCPeerConnection=Peer;
+  try {
+    const statuses=[];
+    const remote=createRemote({onMessage(){},onStatus:value=>statuses.push(value)}, {gatherTimeoutMs:1000,candidateQuietMs:1});
+    const result=await Promise.race([
+      remote.answer(JSON.stringify({type:'offer',sdp:'v=0\r\n'})),
+      new Promise(resolve=>{const timer=setTimeout(()=>resolve('too slow'),200);timer.unref();})
+    ]);
+    assert.notEqual(result,'too slow');
+    assert.equal(JSON.parse(result).type,'answer');
+    assert.equal(peer.iceGatheringState,'gathering');
+    assert.equal(peer.connectionState,'connecting');
+    assert.match(statuses.at(-1),/Reply ready/);remote.close();
+  } finally {globalThis.RTCPeerConnection=original;}
+});
+
 test('Firefox-style ICE startup failure rejects without waiting for gathering completion', async () => {
   const original = globalThis.RTCPeerConnection;
   class FailedPeer extends EventTarget {
@@ -69,4 +117,31 @@ test('Firefox-style ICE startup failure rejects without waiting for gathering co
     assert.equal(statuses.at(-1), 'Browser could not gather connection addresses');
     remote.close();
   } finally { globalThis.RTCPeerConnection = original; }
+});
+
+
+test('failed connection checks preserve a usable reply and exported JSON diagnostics', async () => {
+  const originalPeer=globalThis.RTCPeerConnection, originalConsole={info:console.info,warn:console.warn,error:console.error}, logs=[];
+  class Peer {
+    iceGatheringState='complete'; iceConnectionState='failed'; connectionState='failed'; signalingState='stable';
+    async setRemoteDescription(value){this.remoteDescription=value;}
+    async createAnswer(){return {type:'answer',sdp:'v=0\r\na=candidate:1 1 udp 123 192.0.2.77 5000 typ host\r\n'};}
+    async setLocalDescription(value){this.localDescription=value;this.onicecandidateerror({url:'stun:stun.l.google.com:19302',errorCode:701,address:'192.0.2.77',errorText:'private-address'});}
+    close(){}
+  }
+  globalThis.RTCPeerConnection=Peer;
+  for(const level of Object.keys(originalConsole))console[level]=(...args)=>logs.push(args);
+  try {
+    const remote=createRemote({onMessage(){},onStatus(){}});
+    const reply=await remote.answer(JSON.stringify({type:'offer',sdp:'v=0\r\na=candidate:1 1 udp 123 198.51.100.99 5000 typ host\r\n'}));
+    assert.equal(JSON.parse(reply).type,'answer');
+    const records=logs.map(([line])=>[line,JSON.parse(line.slice(line.indexOf('{')))]);
+    const failure=records.find(([label])=>label.includes('pairing-text-preserved-after-connection-failure'));
+    assert.equal(failure[1].role,'controller');assert.equal(failure[1].localCandidates.count,1);
+    assert.equal(failure[1].gathering,'complete');assert.equal(failure[1].ice,'failed');
+    assert.ok(records.some(([label,details])=>label.includes('stun-error')&&details.errorCode===701));
+    assert.ok(records.some(([label])=>label.includes('pairing-text-ready')));
+    assert.doesNotMatch(JSON.stringify(logs),/192\.0\.2\.77|198\.51\.100\.99|a=candidate|private-address/);
+    remote.close();
+  } finally {globalThis.RTCPeerConnection=originalPeer;Object.assign(console,originalConsole);}
 });
